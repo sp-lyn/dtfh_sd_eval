@@ -1,0 +1,21 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+sample_data/
+*.egg-info
+
+# MacOS files
+.DS_Store
+
+# pdf documents generated as part of running cli
+*.pdf
+
+# Sensitive files
+.env
+
+# Virtual environments
+venv
+.venv

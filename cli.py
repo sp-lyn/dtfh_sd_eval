@@ -1,0 +1,327 @@
+from pathlib import Path
+from typing import List, Optional
+
+import typer
+import questionary
+
+from io_processing import upload_files, process_uploaded_files
+from analysis import generate_comprehensive_pdf_report
+
+app = typer.Typer(
+    help="Synthetic vs real data evaluation and PDF report generator.",
+)
+
+
+@app.command()
+def run(
+    original_file: Path = typer.Argument(
+        ...,
+        help="Path to original/real dataset (CSV).",
+    ),
+    synthetic_file: Path = typer.Argument(
+        ...,
+        help="Path to synthetic dataset (CSV).",
+    ),
+    n_samples: Optional[int] = typer.Option(
+        None,
+        help=(
+            "Number of rows to sample from each dataset. "
+            "Default: min(10,000, rows_in_original, rows_in_synthetic). "
+            "Capped by the smaller dataset."
+        ),
+    ),
+    n_features: Optional[int] = typer.Option(
+        None,
+        help=(
+            "Number of columns (features) to include. "
+            "Default: min(20, shared_column_count). "
+            "Columns are prioritised as: all numeric columns first, then categorical."
+        ),
+    ),
+    sensitive_col: Optional[List[str]] = typer.Option(
+        None,
+        "--sensitive-col",
+        help=(
+            "Sensitive column for k-anonymity (repeat option for specifying multiple columns). "
+            "Default: None (k-anonymity analysis will be skipped)."
+        ),
+    ),
+    qid_col: Optional[List[str]] = typer.Option(
+        None,
+        "--qid-col",
+        help=(
+            "Quasi-identifier column for Attribute Disclosure Analysis (repeat option for specifying multiple columns). "
+            "Default: None (Attribute Disclosure Analysis will be skipped)."
+        ),
+    ),
+    ad_sensitive_col: Optional[str] = typer.Option(
+        None,
+        "--ad-sensitive-col",
+        help=(
+            "Sensitive attribute for Attribute Disclosure Analysis. "
+            "Default: None (Attribute Disclosure Analysis will be skipped)."
+        ),
+    ),
+    output: Path = typer.Option(
+        Path("report.pdf"),
+        "--output",
+        "-o",
+        help="Output PDF filename.",
+    ),
+):
+    """
+    Non-interactive run: all options supplied via CLI flags.
+    """
+
+    typer.echo(f"original_file = {original_file}")
+    typer.echo(f"synthetic_file = {synthetic_file}")
+    typer.echo(f"n_samples = {n_samples}")
+    typer.echo(f"n_features = {n_features}")
+    typer.echo(f"sensitive_col = {sensitive_col}")
+    typer.echo(f"qid_col = {qid_col}")
+    typer.echo(f"ad_sensitive_col = {ad_sensitive_col}")
+    typer.echo(f"output = {output}")
+
+    # 1) Get defaults and constraints from upload_files
+    data = upload_files(str(original_file), str(synthetic_file))
+
+    # Derive n_samples / n_features if not explicitly provided
+    if n_samples is None:
+        n_samples = int(data["default_samples"])
+    if n_features is None:
+        n_features = int(data["default_features"])
+
+    max_samples = int(data["max_samples"])
+    max_features = int(data["max_features"])
+
+    # Validation
+    if not (2 <= n_samples <= max_samples):
+        raise typer.BadParameter(
+            f"n_samples must be between 2 and {max_samples}, got {n_samples}"
+        )
+
+    if not (2 <= n_features <= max_features):
+        raise typer.BadParameter(
+            f"n_features must be between 2 and {max_features}, got {n_features}"
+        )
+
+    if sensitive_col is None:
+        typer.echo(
+            "k-anonymity analysis requires --sensitive-col (repeat option "
+            "for multiple column specification). Since this is not provided, "
+            "k-anonymity analysis will be omitted."
+        )
+
+    # XOR: True if exactly one of them is provided
+    if (qid_col is None) ^ (ad_sensitive_col is None):
+        raise typer.BadParameter(
+            "Attribute Disclosure Analysis requires both --qid-col "
+            "(repeat option for multiple column specification) and "
+            "--ad-sensitive-col. Provide both options or omit both."
+        )
+
+    # 2) Process files
+    df_orig, df_syn = process_uploaded_files(
+        str(original_file), str(synthetic_file), n_samples, n_features
+    )
+
+    # 3) Validate column names given in CLI
+    columns = df_orig.columns.tolist()
+    if sensitive_col is not None:
+        missing_sensitive = set(sensitive_col) - set(columns)
+        if missing_sensitive:
+            raise typer.BadParameter(
+                f"Sensitive columns not found: {missing_sensitive}. Available: {columns}"
+            )
+
+    if (qid_col is not None) and (ad_sensitive_col is not None):
+        missing_qid = set(qid_col) - set(columns)
+        if ad_sensitive_col not in columns:
+            raise typer.BadParameter(
+                f"ad_sensitive_col '{ad_sensitive_col}' not found in columns: {columns}"
+            )
+        if missing_qid:
+            raise typer.BadParameter(
+                f"QID columns not found: {missing_qid}. Available: {columns}"
+            )
+    else:
+        typer.echo(
+            "Attribute disclosure analysis requires --qid-col (repeat option "
+            "for multiple column specification) and --ad-sensitive-col. Since "
+            "these are not provided, this analysis will be ommited."
+        )
+
+    # 4) Generate PDF
+    buffer = generate_comprehensive_pdf_report(
+        df_orig,
+        df_syn,
+        sensitive_columns=sensitive_col,
+        qid_cols=qid_col,
+        ad_sensitive_column=ad_sensitive_col,
+    )
+
+    buffer.seek(0)
+    with output.open("wb") as f:
+        f.write(buffer.getvalue())
+
+    typer.echo(f"PDF report written to: {output}")
+
+
+@app.command()
+def interactive(
+    original_file: Path = typer.Argument(
+        ...,
+        help="Path to original/real dataset (CSV).",
+    ),
+    synthetic_file: Path = typer.Argument(
+        ...,
+        help="Path to synthetic dataset (CSV).",
+    ),
+    output: Path = typer.Option(
+        Path("report.pdf"),
+        "--output",
+        "-o",
+        help="Output PDF filename.",
+    ),
+):
+    """
+    Interactive run: prompts for n_samples, n_features, and optional
+    k-anonymity / Attribute Disclosure Analysis column selections.
+    """
+
+    # 1) Get defaults and constraints from upload_files
+    data = upload_files(str(original_file), str(synthetic_file))
+    default_samples = int(data["default_samples"])
+    default_features = int(data["default_features"])
+    max_samples = int(data["max_samples"])
+    max_features = int(data["max_features"])
+
+    typer.echo(f"Default n_samples = {default_samples} (max {max_samples})")
+    typer.echo(f"Default n_features = {default_features} (max {max_features})")
+
+    # Prompt for n_samples with default
+    n_samples_str = questionary.text(
+        f"Number of samples? (2–{max_samples}, default {default_samples})",
+        default=str(default_samples),
+    ).ask()
+    if n_samples_str is None:
+        raise typer.Abort()
+    n_samples = int(n_samples_str)
+
+    # Prompt for n_features with default
+    n_features_str = questionary.text(
+        f"Number of features? (2–{max_features}, default {default_features})",
+        default=str(default_features),
+    ).ask()
+    if n_features_str is None:
+        raise typer.Abort()
+    n_features = int(n_features_str)
+
+    # Validation (same as batch mode)
+    if not (2 <= n_samples <= max_samples):
+        raise typer.BadParameter(
+            f"n_samples must be between 2 and {max_samples}, got {n_samples}"
+        )
+    if not (2 <= n_features <= max_features):
+        raise typer.BadParameter(
+            f"n_features must be between 2 and {max_features}, got {n_features}"
+        )
+
+    # 2) Process files
+    df_orig, df_syn = process_uploaded_files(
+        str(original_file), str(synthetic_file), n_samples, n_features
+    )
+
+    columns = df_orig.columns.tolist()
+    # typer.echo("\nDetected columns:")
+    # for i, col in enumerate(columns):
+    #     typer.echo(f"  [{i}] {col}")
+
+    # 3) Interactive column selections
+
+    # --- k-anonymity (SENSITIVE columns) ---
+    sensitive_columns = questionary.checkbox(
+        "Select SENSITIVE columns for k-anonymity "
+        "(space to toggle, enter to confirm). Leave empty to skip k-anonymity:",
+        choices=columns,
+    ).ask()
+    if sensitive_columns is None:
+        raise typer.Abort()
+
+    if not sensitive_columns:
+        typer.echo(
+            "k-anonymity analysis requires --sensitive-col (repeat option "
+            "for multiple column specification). Since this is not provided, "
+            "k-anonymity analysis will be omitted."
+        )
+
+    # --- Attribute Disclosure Analysis (QID + sensitive attribute) ---
+    run_ad = questionary.confirm(
+        "Run Attribute Disclosure Analysis (requires QID columns and a single sensitive attribute column)?",
+        default=False,
+    ).ask()
+    if run_ad is None:
+        raise typer.Abort()
+
+    qid_cols = None
+    ad_sensitive_column = None
+
+    if run_ad:
+        qid_cols = questionary.checkbox(
+            "Select QID columns for Attribute Disclosure Analysis "
+            "(space to toggle, enter to confirm). Leave empty to skip:",
+            choices=columns,
+        ).ask()
+        if qid_cols is None:
+            raise typer.Abort()
+
+        if not qid_cols:
+            typer.echo(
+                "Attribute disclosure analysis requires --qid-col "
+                "(repeat option for multiple column specification) and "
+                "--ad-sensitive-col. Since QID columns are not provided, "
+                "this analysis will be omitted."
+            )
+            qid_cols = None
+            ad_sensitive_column = None
+        else:
+            ad_sensitive_column = questionary.select(
+                "Select a single column for Attribute Disclosure Analysis (sensitive attribute):",
+                choices=columns,
+            ).ask()
+            if ad_sensitive_column is None:
+                raise typer.Abort()
+
+            # Logical consistency check (mirrors batch behaviour, though UI guarantees this)
+            missing_qid = set(qid_cols) - set(columns)
+            if ad_sensitive_column not in columns or missing_qid:
+                raise typer.BadParameter(
+                    "Attribute Disclosure Analysis requires both --qid-col "
+                    "(repeat option for multiple column specification) and "
+                    "--ad-sensitive-col. Provide both options or omit both."
+                )
+    else:
+        typer.echo(
+            "Attribute disclosure analysis requires --qid-col (repeat option "
+            "for multiple column specification) and --ad-sensitive-col. Since "
+            "these are not provided, this analysis will be omitted."
+        )
+
+    # 4) Generate PDF
+    buffer = generate_comprehensive_pdf_report(
+        df_orig,
+        df_syn,
+        sensitive_columns=sensitive_columns or None,
+        qid_cols=qid_cols,
+        ad_sensitive_column=ad_sensitive_column,
+    )
+
+    buffer.seek(0)
+    with output.open("wb") as f:
+        f.write(buffer.getvalue())
+
+    typer.echo(f"\nPDF report written to: {output}")
+
+
+if __name__ == "__main__":
+    app()
