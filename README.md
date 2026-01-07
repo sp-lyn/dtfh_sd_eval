@@ -1,3 +1,6 @@
+> Credits: The core analysis functionality in this repo is adopted from https://github.com/unnir/dtfh_synth_data_eval. Some new analysis features are added and all the functionality is wrapped into a CLI.
+
+
 # Synthetic vs Real Data Evaluation CLI
 
 This package provides a command-line interface (CLI) for evaluating synthetic datasets against real datasets and generating a comprehensive PDF report.
