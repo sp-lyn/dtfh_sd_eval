@@ -562,6 +562,54 @@ def create_table(data):
     return t
 
 
+# Width available for content on a letter page with the default 1 inch margins
+AVAILABLE_WIDTH = letter[0] - 2 * 72
+SUMMARY_STATISTICS = ["mean", "std", "min", "25%", "50%", "75%", "max"]
+
+
+def format_number(value):
+    """Format a number with 4 significant digits (a dash for NaN)."""
+    return "–" if pd.isna(value) else f"{value:.4g}"
+
+
+def describe_table(df, styles):
+    """Summary statistics with one row per feature, sized to fit the page width."""
+    stats = df.describe().T[SUMMARY_STATISTICS]
+    cell_style = styles["BodyText"].clone("describe_cell", fontSize=7, leading=8)
+    header = ["Feature", *SUMMARY_STATISTICS]
+    rows = [header] + [
+        [Paragraph(escape(str(feature)), cell_style), *map(format_number, values)]
+        for feature, values in stats.iterrows()
+    ]
+
+    feature_width = AVAILABLE_WIDTH * 0.3
+    stat_width = (AVAILABLE_WIDTH - feature_width) / len(SUMMARY_STATISTICS)
+    t = Table(
+        rows,
+        colWidths=[feature_width] + [stat_width] * len(SUMMARY_STATISTICS),
+        repeatRows=1,  # repeat the header when the table continues on the next page
+    )
+    t.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, 0), colors.grey),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.whitesmoke),
+                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTSIZE", (0, 0), (-1, 0), 8),
+                ("BACKGROUND", (0, 1), (-1, -1), colors.beige),
+                ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
+                ("FONTSIZE", (0, 1), (-1, -1), 7),
+                ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("TOPPADDING", (0, 0), (-1, -1), 3),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+                ("GRID", (0, 0), (-1, -1), 0.5, colors.black),
+            ]
+        )
+    )
+    return t
+
+
 def grade_paragraph(level, styles):
     if level is None:
         return Paragraph("<b>Grade:</b> n/a", styles["Normal"])
@@ -654,10 +702,17 @@ def generate_comprehensive_pdf_report(df_orig, df_syn, results):
             styles["Normal"],
         )
     )
+    story.append(
+        Paragraph(
+            f"Summary statistics per feature, over the {len(df_orig)} sampled rows of each "
+            "dataset (text columns are shown by their integer codes).",
+            styles["Normal"],
+        )
+    )
     story.append(Paragraph("Original Data Summary:", styles["Heading2"]))
-    story.append(create_table(df_orig.describe()))
+    story.append(describe_table(df_orig, styles))
     story.append(Paragraph("Synthetic Data Summary:", styles["Heading2"]))
-    story.append(create_table(df_syn.describe()))
+    story.append(describe_table(df_syn, styles))
     story.append(PageBreak())
 
     # 2. Discriminative Measure

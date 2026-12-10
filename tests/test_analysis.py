@@ -224,3 +224,23 @@ def test_evaluate_and_scorecard(prepared_frames):
     rows = scorecard(results)
     assert len(rows) == 8
     assert all(level in analysis.GRADE_LABELS for *_, level in rows)
+
+
+def test_describe_table_has_one_row_per_feature_and_fits_the_page():
+    from reportlab.lib.styles import getSampleStyleSheet
+
+    df = pd.DataFrame(
+        {
+            f"a_rather_long_feature_name_number_{i}": np.arange(10.0) * i
+            for i in range(30)
+        }
+    )
+    table = analysis.describe_table(df, getSampleStyleSheet())
+    assert len(table._cellvalues) == 31  # header + one row per feature
+    assert table._cellvalues[0] == ["Feature", *analysis.SUMMARY_STATISTICS]
+    assert sum(table._colWidths) <= analysis.AVAILABLE_WIDTH + 1e-6
+
+
+def test_format_number():
+    assert analysis.format_number(14.213559322033898) == "14.21"
+    assert analysis.format_number(float("nan")) == "–"
