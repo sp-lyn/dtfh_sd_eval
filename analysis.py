@@ -87,6 +87,19 @@ CORRELATION_LARGE_DIFF = 0.2
 # ---------------------------------------------------------------------------
 
 
+def unnamed_column_warning(columns):
+    """Warning about analysed columns without a CSV header (likely a saved row index)."""
+    unnamed = [c for c in columns if str(c).startswith("Unnamed:")]
+    if not unnamed:
+        return None
+    names = ", ".join(f"'{c}'" for c in unnamed)
+    return (
+        f"Column(s) {names} have no header in the CSV file. If they are a row index "
+        "saved with the data, they affect the distinguishability, DCR and KS results; "
+        "use --exclude-col to leave them out."
+    )
+
+
 def grade(value, good, moderate, higher_is_better=False):
     """Return "good", "moderate" or "poor" for a value given two thresholds."""
     if higher_is_better:
@@ -620,7 +633,7 @@ def grade_paragraph(level, styles):
     )
 
 
-def generate_comprehensive_pdf_report(df_orig, df_syn, results):
+def generate_comprehensive_pdf_report(df_orig, df_syn, results, excluded_columns=None):
     """Build the PDF report from prepared data and the results of evaluate()."""
     features = df_orig.columns.tolist()
 
@@ -653,6 +666,16 @@ def generate_comprehensive_pdf_report(df_orig, df_syn, results):
 
     # 0. Summary
     story.append(Paragraph("0. Summary", styles["Heading1"]))
+    warning = unnamed_column_warning(features)
+    if warning:
+        color = GRADE_COLORS["moderate"].hexval().replace("0x", "#")
+        story.append(
+            Paragraph(
+                f'<font color="{color}"><b>Warning:</b></font> {escape(warning)}',
+                styles["Normal"],
+            )
+        )
+        story.append(Spacer(1, 12))
     for aspect in ("utility", "privacy"):
         story.append(
             Paragraph(
@@ -702,6 +725,14 @@ def generate_comprehensive_pdf_report(df_orig, df_syn, results):
             styles["Normal"],
         )
     )
+    if excluded_columns:
+        story.append(
+            Paragraph(
+                "Columns excluded from the analysis: "
+                f"{escape(', '.join(excluded_columns))}",
+                styles["Normal"],
+            )
+        )
     story.append(
         Paragraph(
             f"Summary statistics per feature, over the {len(df_orig)} sampled rows of each "

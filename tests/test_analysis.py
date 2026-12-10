@@ -244,3 +244,9 @@ def test_describe_table_has_one_row_per_feature_and_fits_the_page():
 def test_format_number():
     assert analysis.format_number(14.213559322033898) == "14.21"
     assert analysis.format_number(float("nan")) == "–"
+
+
+def test_unnamed_column_warning():
+    assert analysis.unnamed_column_warning(["a", "b"]) is None
+    warning = analysis.unnamed_column_warning(["Unnamed: 0", "a"])
+    assert "'Unnamed: 0'" in warning and "--exclude-col" in warning

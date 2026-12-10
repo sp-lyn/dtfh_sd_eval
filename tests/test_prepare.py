@@ -95,3 +95,24 @@ def test_upload_files_limits(csv_files):
     assert data["max_features"] == 6
     assert data["default_samples"] == 300
     assert data["default_features"] == 6
+
+
+def test_prepare_excludes_columns():
+    real = pd.DataFrame({"idx": range(20), "a": range(20), "b": np.arange(20.0) ** 2})
+    r, s = prepare_data(real, real, 20, 10, exclude_columns=["idx"])
+    assert list(r.columns) == list(s.columns) == ["a", "b"]
+
+
+def test_prepare_rejects_unknown_excluded_column():
+    real = pd.DataFrame({"a": range(20), "b": range(20)})
+    with pytest.raises(ValueError, match="exclude not found.*nope"):
+        prepare_data(real, real, 20, 2, exclude_columns=["nope"])
+
+
+def test_upload_files_counts_features_without_excluded_columns(csv_files):
+    real_path, syn_path = csv_files
+    data = upload_files(str(real_path), str(syn_path), exclude_columns=["age"])
+    assert data["max_features"] == 5
+    assert "age" in data["columns"]  # all original columns, for choosing exclusions
+    with pytest.raises(ValueError, match="not found"):
+        upload_files(str(real_path), str(syn_path), exclude_columns=["nope"])

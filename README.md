@@ -76,7 +76,8 @@ This mode is suitable for automation, scripting, and reproducible runs, includin
 ### Main options
 
 - `--n-samples`: Number of rows sampled from each dataset. Default is automatically chosen as min(10,000, rows_in_original, rows_in_synthetic) and capped by the smaller dataset.
-- `--n-features`: Number of columns to include. Default is min(20, shared_column_count) with numeric columns prioritized first.
+- `--n-features`: Number of columns to include. Default is min(20, shared_column_count) with numeric columns prioritized first. Excluded columns are not counted.
+- `--exclude-col`: Column to leave out of the analysis, such as a row index or an ID. Repeat to exclude multiple columns. By default all columns are analysed.
 - `--sensitive-col`: Sensitive columns for k-anonymity analysis (computed on the synthetic data). Repeat to specify multiple columns. If omitted, k-anonymity is skipped.
 - `--qid-col`: Quasi-identifier columns for Attribute Disclosure Analysis. Must be used together with `--ad-sensitive-col`.
 - `--ad-sensitive-col`: Sensitive attribute column for Attribute Disclosure Analysis. Must be used together with `--qid-col`, and must not also be a QID column.
@@ -92,6 +93,7 @@ This mode is suitable for automation, scripting, and reproducible runs, includin
   - `--qid-col`
   - `--ad-sensitive-col`
 - providing only one of the above results in an error
+- a column given with `--exclude-col` cannot also be used with `--sensitive-col`, `--qid-col` or `--ad-sensitive-col`
 - the sensitive attribute column cannot also be one of the QID columns
 
 ### Example
@@ -122,6 +124,7 @@ This mode is suitable for exploratory work or when users prefer guided terminal 
 
 Instead of specifying analysis parameters on the command line, the program prompts you for:
 
+- columns to exclude from the analysis (optional)
 - number of samples
 - number of features
 - sensitive columns for k-anonymity (optional)
@@ -197,6 +200,7 @@ Both modes print a graded summary to the terminal and produce a consolidated PDF
 Before the analysis, both datasets are prepared in the same way:
 
 - missing values: in the original data, rows or columns with missing values are dropped (whichever keeps more data); in the synthetic data, rows with missing values are dropped, as are rows with a non-numeric value in a column that is numeric in the original data
+- excluded columns (`--exclude-col`) are removed from both datasets
 - feature selection: numeric columns first, then text columns, in file order
 - text columns are encoded as integers, fitted on the original data; synthetic values not seen in the original data are encoded as -1
 - the original and synthetic data are sampled independently (seeds 42 and 43) to the same number of rows
@@ -241,6 +245,7 @@ The tests in `tests/test_report.py` render the full PDF report and take about a 
 - Attribute Disclosure Analysis runs only if both QID columns and a sensitive attribute column are provided
 - k-anonymity requires sensitive columns
 - All provided column names must exist in the dataset, otherwise validation errors are raised
+- Every column of the original dataset is analysed unless you exclude it; the tool does not remove columns on its own. A column with an empty header in the CSV (shown by pandas as `Unnamed: 0`, `Unnamed: 1`, ...) is analysed like any other, but the tool prints a warning and notes it in the report, because it is often a row index saved with the data (pandas `DataFrame.to_csv()` does this by default). A row index differs between the original and synthetic data and distorts the distinguishability, DCR and KS results; leave it out with `--exclude-col "Unnamed: 0"` if that is what it is.
 - `n_samples` and `n_features` are automatically computed if not specified; when provided, `n_samples` must be ≥ 10 and `n_features` ≥ 2
 - Validation errors will halt execution with informative error messages
 
@@ -248,7 +253,7 @@ The tests in `tests/test_report.py` render the full PDF report and take about a 
 
 ## Troubleshooting
 
-**Invalid column names**: Ensure all column names specified with `--sensitive-col`, `--qid-col`, or `--ad-sensitive-col` exist in both datasets.
+**Invalid column names**: Ensure all column names specified with `--sensitive-col`, `--qid-col`, `--ad-sensitive-col` or `--exclude-col` exist in both datasets. Column names that contain spaces, such as `Unnamed: 0`, must be quoted on the command line.
 
 **Missing columns**: The synthetic dataset must contain every column of the original dataset; the error message lists the missing ones.
 

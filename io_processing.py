@@ -44,7 +44,21 @@ def check_columns(df_orig, df_syn):
         )
 
 
-def upload_files(original_file, synthetic_file):
+def check_excluded_columns(df_orig, exclude_columns):
+    """Raise if a column to exclude is not a column of the original data."""
+    unknown = [c for c in exclude_columns or [] if c not in df_orig.columns]
+    if unknown:
+        raise ValueError(
+            f"Columns to exclude not found in the original data: {', '.join(unknown)}"
+        )
+
+
+def unnamed_columns(columns):
+    """Columns whose CSV header was empty (pandas names them 'Unnamed: <n>')."""
+    return [c for c in columns if str(c).startswith("Unnamed:")]
+
+
+def upload_files(original_file, synthetic_file, exclude_columns=None):
     if original_file == "" or synthetic_file == "":
         raise ValueError("error: No selected files")
 
@@ -61,10 +75,12 @@ def upload_files(original_file, synthetic_file):
         raise ValueError(syn_error)
 
     check_columns(df_orig_full, df_syn_full)
+    check_excluded_columns(df_orig_full, exclude_columns)
 
-    # Only the original data's columns are analysed (the synthetic data has all of them)
+    # Only the original data's columns are analysed (the synthetic data has all of them),
+    # without the columns the user excluded
     max_samples = min(len(df_orig_full), len(df_syn_full))
-    max_features = df_orig_full.shape[1]
+    max_features = df_orig_full.shape[1] - len(set(exclude_columns or []))
     default_samples = min(10000, max_samples)
     default_features = min(20, max_features)
 
@@ -79,6 +95,7 @@ def upload_files(original_file, synthetic_file):
         "max_features": max_features,
         "default_samples": default_samples,
         "default_features": default_features,
+        "columns": df_orig_full.columns.tolist(),
     }
 
 
@@ -114,13 +131,17 @@ def drop_nans_max_data(df):
         return non_nan_cols
 
 
-def prepare_data(df_orig, df_syn, n_samples, n_features):
+def prepare_data(df_orig, df_syn, n_samples, n_features, exclude_columns=None):
     """
     Align, clean, encode, select features and sample the original/synthetic pair.
+    Columns in exclude_columns are left out of the analysis.
 
     Returns two all-float DataFrames with the same columns and the same number of rows.
     """
     check_columns(df_orig, df_syn)
+    check_excluded_columns(df_orig, exclude_columns)
+    if exclude_columns:
+        df_orig = df_orig.drop(columns=list(exclude_columns))
 
     # Original: drop NaN rows or columns (whichever keeps more data)
     df_orig = drop_nans_max_data(df_orig)
@@ -163,7 +184,9 @@ def prepare_data(df_orig, df_syn, n_samples, n_features):
     return df_orig.astype(float), df_syn.astype(float)
 
 
-def process_uploaded_files(original_file, synthetic_file, n_samples, n_features):
+def process_uploaded_files(
+    original_file, synthetic_file, n_samples, n_features, exclude_columns=None
+):
     df_orig, orig_error = read_csv_file(original_file, "original")
     if orig_error:
         raise ValueError(orig_error)
@@ -171,4 +194,4 @@ def process_uploaded_files(original_file, synthetic_file, n_samples, n_features)
     if syn_error:
         raise ValueError(syn_error)
 
-    return prepare_data(df_orig, df_syn, n_samples, n_features)
+    return prepare_data(df_orig, df_syn, n_samples, n_features, exclude_columns)

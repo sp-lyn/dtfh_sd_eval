@@ -9,6 +9,7 @@ from analysis import (
     evaluate,
     generate_comprehensive_pdf_report,
     scorecard,
+    unnamed_column_warning,
 )
 from io_processing import MIN_SAMPLES, process_uploaded_files, upload_files
 
@@ -55,10 +56,30 @@ def echo_results(results):
         )
 
 
+def check_not_excluded(exclude_columns, **selected):
+    """Raise if a column is both excluded and selected for an analysis."""
+    for option, columns in selected.items():
+        clash = [c for c in columns or [] if c in (exclude_columns or [])]
+        if clash:
+            raise typer.BadParameter(
+                f"Column(s) {', '.join(clash)} given with both --exclude-col and {option}."
+            )
+
+
 def run_analysis(
-    df_orig, df_syn, sensitive_columns, qid_cols, ad_sensitive_column, output
+    df_orig,
+    df_syn,
+    sensitive_columns,
+    qid_cols,
+    ad_sensitive_column,
+    output,
+    excluded_columns=None,
 ):
     """Compute all metrics, print the summary and write the PDF report."""
+    warning = unnamed_column_warning(df_orig.columns)
+    if warning:
+        typer.secho(f"Warning: {warning}", fg=typer.colors.YELLOW, err=True)
+
     try:
         results = evaluate(
             df_orig,
@@ -72,7 +93,9 @@ def run_analysis(
 
     echo_results(results)
 
-    buffer = generate_comprehensive_pdf_report(df_orig, df_syn, results)
+    buffer = generate_comprehensive_pdf_report(
+        df_orig, df_syn, results, excluded_columns=excluded_columns
+    )
     with output.open("wb") as f:
         f.write(buffer.getvalue())
 
@@ -101,6 +124,15 @@ def run(
             "Number of columns (features) to include. "
             "Default: min(20, shared_column_count). "
             "Columns are prioritised as: all numeric columns first, then categorical."
+        ),
+    ),
+    exclude_col: Optional[List[str]] = typer.Option(
+        None,
+        "--exclude-col",
+        help=(
+            "Column to leave out of the analysis, such as a row index or an ID "
+            "(repeat option for specifying multiple columns). "
+            "Default: None (all columns are analysed)."
         ),
     ),
     sensitive_col: Optional[List[str]] = typer.Option(
@@ -142,6 +174,7 @@ def run(
     typer.echo(f"synthetic_file = {synthetic_file}")
     typer.echo(f"n_samples = {n_samples}")
     typer.echo(f"n_features = {n_features}")
+    typer.echo(f"exclude_col = {exclude_col}")
     typer.echo(f"sensitive_col = {sensitive_col}")
     typer.echo(f"qid_col = {qid_col}")
     typer.echo(f"ad_sensitive_col = {ad_sensitive_col}")
@@ -149,7 +182,7 @@ def run(
 
     # 1) Get defaults and constraints from upload_files
     try:
-        data = upload_files(str(original_file), str(synthetic_file))
+        data = upload_files(str(original_file), str(synthetic_file), exclude_col)
     except ValueError as e:
         fail(str(e))
 
@@ -193,10 +226,19 @@ def run(
             f"--ad-sensitive-col '{ad_sensitive_col}' cannot also be a --qid-col."
         )
 
+    check_not_excluded(
+        exclude_col,
+        **{
+            "--sensitive-col": sensitive_col,
+            "--qid-col": qid_col,
+            "--ad-sensitive-col": [ad_sensitive_col] if ad_sensitive_col else None,
+        },
+    )
+
     # 2) Process files
     try:
         df_orig, df_syn = process_uploaded_files(
-            str(original_file), str(synthetic_file), n_samples, n_features
+            str(original_file), str(synthetic_file), n_samples, n_features, exclude_col
         )
     except ValueError as e:
         fail(str(e))
@@ -228,7 +270,15 @@ def run(
         )
 
     # 4) Compute metrics and generate PDF
-    run_analysis(df_orig, df_syn, sensitive_col, qid_col, ad_sensitive_col, output)
+    run_analysis(
+        df_orig,
+        df_syn,
+        sensitive_col,
+        qid_col,
+        ad_sensitive_col,
+        output,
+        excluded_columns=exclude_col,
+    )
 
     typer.echo(f"PDF report written to: {output}")
 
@@ -260,6 +310,31 @@ def interactive(
         data = upload_files(str(original_file), str(synthetic_file))
     except ValueError as e:
         fail(str(e))
+
+    # Optionally leave columns out of the analysis (such as a row index or an ID)
+    exclude_columns = None
+    exclude = questionary.confirm(
+        "Exclude any columns from the analysis (for example a row index or an ID)?",
+        default=False,
+    ).ask()
+    if exclude is None:
+        raise typer.Abort()
+    if exclude:
+        exclude_columns = questionary.checkbox(
+            "Select columns to EXCLUDE (space to toggle, enter to confirm):",
+            choices=data["columns"],
+        ).ask()
+        if exclude_columns is None:
+            raise typer.Abort()
+        exclude_columns = exclude_columns or None
+        if exclude_columns:
+            try:
+                data = upload_files(
+                    str(original_file), str(synthetic_file), exclude_columns
+                )
+            except ValueError as e:
+                fail(str(e))
+
     default_samples = int(data["default_samples"])
     default_features = int(data["default_features"])
     max_samples = int(data["max_samples"])
@@ -299,7 +374,11 @@ def interactive(
     # 2) Process files
     try:
         df_orig, df_syn = process_uploaded_files(
-            str(original_file), str(synthetic_file), n_samples, n_features
+            str(original_file),
+            str(synthetic_file),
+            n_samples,
+            n_features,
+            exclude_columns,
         )
     except ValueError as e:
         fail(str(e))
@@ -393,6 +472,7 @@ def interactive(
         qid_cols,
         ad_sensitive_column,
         output,
+        excluded_columns=exclude_columns,
     )
 
     typer.echo(f"\nPDF report written to: {output}")
