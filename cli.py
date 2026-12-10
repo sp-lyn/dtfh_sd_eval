@@ -1,15 +1,71 @@
 from pathlib import Path
 from typing import List, Optional
 
-import typer
 import questionary
+import typer
 
-from io_processing import upload_files, process_uploaded_files
-from analysis import generate_comprehensive_pdf_report
+from analysis import (
+    GRADE_LABELS,
+    evaluate,
+    generate_comprehensive_pdf_report,
+    scorecard,
+)
+from io_processing import MIN_SAMPLES, process_uploaded_files, upload_files
 
 app = typer.Typer(
     help="Synthetic vs real data evaluation and PDF report generator.",
 )
+
+
+def fail(message):
+    """Print an error message and exit with a non-zero status."""
+    typer.secho(f"Error: {message}", fg=typer.colors.RED, err=True)
+    raise typer.Exit(code=1)
+
+
+def echo_results(results):
+    """Print the overall grades and the headline metrics."""
+    typer.echo("\nSummary")
+    for aspect in ("utility", "privacy"):
+        level = results["overall"][aspect]
+        typer.echo(f"  Overall {aspect}: {GRADE_LABELS[level] if level else 'n/a'}")
+    for aspect, metric, value, level in scorecard(results):
+        typer.echo(f"  [{aspect}] {metric}: {value} ({GRADE_LABELS[level]})")
+
+    ad = results["attribute_disclosure"]
+    if ad:
+        typer.echo("\nAttribute disclosure")
+        typer.echo(f"  QID columns: {', '.join(ad['qid_cols'])}")
+        binned = " (binned into quantiles)" if ad["binned"] else ""
+        typer.echo(f"  Sensitive attribute: {ad['sensitive']}{binned}")
+        typer.echo(f"  AUC member: {ad['auc_member']:.4f}")
+        typer.echo(f"  AUC non-member: {ad['auc_nonmember']:.4f}")
+        typer.echo(
+            f"  Relative vulnerability: {ad['relative_vulnerability']:.4f} "
+            f"({GRADE_LABELS[ad['grade']]})"
+        )
+
+
+def run_analysis(
+    df_orig, df_syn, sensitive_columns, qid_cols, ad_sensitive_column, output
+):
+    """Compute all metrics, print the summary and write the PDF report."""
+    try:
+        results = evaluate(
+            df_orig,
+            df_syn,
+            sensitive_columns=sensitive_columns,
+            qid_cols=qid_cols,
+            ad_sensitive_column=ad_sensitive_column,
+        )
+    except ValueError as e:
+        fail(str(e))
+
+    echo_results(results)
+
+    buffer = generate_comprehensive_pdf_report(df_orig, df_syn, results)
+    with output.open("wb") as f:
+        f.write(buffer.getvalue())
 
 
 @app.command()
@@ -83,7 +139,10 @@ def run(
     typer.echo(f"output = {output}")
 
     # 1) Get defaults and constraints from upload_files
-    data = upload_files(str(original_file), str(synthetic_file))
+    try:
+        data = upload_files(str(original_file), str(synthetic_file))
+    except ValueError as e:
+        fail(str(e))
 
     # Derive n_samples / n_features if not explicitly provided
     if n_samples is None:
@@ -95,9 +154,9 @@ def run(
     max_features = int(data["max_features"])
 
     # Validation
-    if not (2 <= n_samples <= max_samples):
+    if not (MIN_SAMPLES <= n_samples <= max_samples):
         raise typer.BadParameter(
-            f"n_samples must be between 2 and {max_samples}, got {n_samples}"
+            f"n_samples must be between {MIN_SAMPLES} and {max_samples}, got {n_samples}"
         )
 
     if not (2 <= n_features <= max_features):
@@ -120,10 +179,18 @@ def run(
             "--ad-sensitive-col. Provide both options or omit both."
         )
 
+    if qid_col is not None and ad_sensitive_col in qid_col:
+        raise typer.BadParameter(
+            f"--ad-sensitive-col '{ad_sensitive_col}' cannot also be a --qid-col."
+        )
+
     # 2) Process files
-    df_orig, df_syn = process_uploaded_files(
-        str(original_file), str(synthetic_file), n_samples, n_features
-    )
+    try:
+        df_orig, df_syn = process_uploaded_files(
+            str(original_file), str(synthetic_file), n_samples, n_features
+        )
+    except ValueError as e:
+        fail(str(e))
 
     # 3) Validate column names given in CLI
     columns = df_orig.columns.tolist()
@@ -148,21 +215,11 @@ def run(
         typer.echo(
             "Attribute disclosure analysis requires --qid-col (repeat option "
             "for multiple column specification) and --ad-sensitive-col. Since "
-            "these are not provided, this analysis will be ommited."
+            "these are not provided, this analysis will be omitted."
         )
 
-    # 4) Generate PDF
-    buffer = generate_comprehensive_pdf_report(
-        df_orig,
-        df_syn,
-        sensitive_columns=sensitive_col,
-        qid_cols=qid_col,
-        ad_sensitive_column=ad_sensitive_col,
-    )
-
-    buffer.seek(0)
-    with output.open("wb") as f:
-        f.write(buffer.getvalue())
+    # 4) Compute metrics and generate PDF
+    run_analysis(df_orig, df_syn, sensitive_col, qid_col, ad_sensitive_col, output)
 
     typer.echo(f"PDF report written to: {output}")
 
@@ -190,7 +247,10 @@ def interactive(
     """
 
     # 1) Get defaults and constraints from upload_files
-    data = upload_files(str(original_file), str(synthetic_file))
+    try:
+        data = upload_files(str(original_file), str(synthetic_file))
+    except ValueError as e:
+        fail(str(e))
     default_samples = int(data["default_samples"])
     default_features = int(data["default_features"])
     max_samples = int(data["max_samples"])
@@ -201,7 +261,7 @@ def interactive(
 
     # Prompt for n_samples with default
     n_samples_str = questionary.text(
-        f"Number of samples? (2–{max_samples}, default {default_samples})",
+        f"Number of samples? ({MIN_SAMPLES}–{max_samples}, default {default_samples})",
         default=str(default_samples),
     ).ask()
     if n_samples_str is None:
@@ -218,9 +278,9 @@ def interactive(
     n_features = int(n_features_str)
 
     # Validation (same as batch mode)
-    if not (2 <= n_samples <= max_samples):
+    if not (MIN_SAMPLES <= n_samples <= max_samples):
         raise typer.BadParameter(
-            f"n_samples must be between 2 and {max_samples}, got {n_samples}"
+            f"n_samples must be between {MIN_SAMPLES} and {max_samples}, got {n_samples}"
         )
     if not (2 <= n_features <= max_features):
         raise typer.BadParameter(
@@ -228,9 +288,12 @@ def interactive(
         )
 
     # 2) Process files
-    df_orig, df_syn = process_uploaded_files(
-        str(original_file), str(synthetic_file), n_samples, n_features
-    )
+    try:
+        df_orig, df_syn = process_uploaded_files(
+            str(original_file), str(synthetic_file), n_samples, n_features
+        )
+    except ValueError as e:
+        fail(str(e))
 
     columns = df_orig.columns.tolist()
     # typer.echo("\nDetected columns:")
@@ -284,10 +347,16 @@ def interactive(
             )
             qid_cols = None
             ad_sensitive_column = None
+        elif len(qid_cols) == len(columns):
+            fail(
+                "Attribute Disclosure Analysis needs a sensitive attribute column "
+                "that is not a QID column, but all columns were selected as QIDs."
+            )
         else:
+            # The sensitive attribute cannot also be a quasi-identifier
             ad_sensitive_column = questionary.select(
                 "Select a single column for Attribute Disclosure Analysis (sensitive attribute):",
-                choices=columns,
+                choices=[c for c in columns if c not in qid_cols],
             ).ask()
             if ad_sensitive_column is None:
                 raise typer.Abort()
@@ -307,18 +376,15 @@ def interactive(
             "these are not provided, this analysis will be omitted."
         )
 
-    # 4) Generate PDF
-    buffer = generate_comprehensive_pdf_report(
+    # 4) Compute metrics and generate PDF
+    run_analysis(
         df_orig,
         df_syn,
-        sensitive_columns=sensitive_columns or None,
-        qid_cols=qid_cols,
-        ad_sensitive_column=ad_sensitive_column,
+        sensitive_columns or None,
+        qid_cols,
+        ad_sensitive_column,
+        output,
     )
-
-    buffer.seek(0)
-    with output.open("wb") as f:
-        f.write(buffer.getvalue())
 
     typer.echo(f"\nPDF report written to: {output}")
 

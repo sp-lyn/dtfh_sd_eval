@@ -6,8 +6,6 @@ import pandas as pd
 import plotly.graph_objects as go
 import plotly.io as pio
 from reportlab.platypus import Image
-from sklearn.decomposition import PCA
-from sklearn.preprocessing import StandardScaler
 from sklearn.tree import DecisionTreeClassifier, plot_tree
 
 PLOT_HEIGHT_LARGE = 600
@@ -87,9 +85,8 @@ def plotly_discriminative_results(results):
     return fig
 
 
-def plotly_correlation_heatmap(df, title, show_axis_labels=True):
-    corr = df.corr()
-    # print(corr)
+def plotly_correlation_heatmap(corr, title, show_axis_labels=True):
+    """Heatmap of a correlation matrix (or a difference of two correlation matrices)."""
 
     fig = go.Figure(
         data=go.Heatmap(
@@ -142,20 +139,16 @@ def plotly_correlation_heatmap(df, title, show_axis_labels=True):
     return fig
 
 
-def plotly_pca(df_orig, df_syn):
-    scaler = StandardScaler()
-    pca = PCA(n_components=2)
-
-    combined_data = pd.concat([df_orig, df_syn], axis=0)
-    scaled_data = scaler.fit_transform(combined_data)
-    pca_result = pca.fit_transform(scaled_data)
+def plotly_pca(projection):
+    """Scatter of the 2D PCA projection computed by analysis.compute_pca."""
+    orig, syn = projection["original"], projection["synthetic"]
 
     fig = go.Figure()
 
     fig.add_trace(
         go.Scatter(
-            x=pca_result[: len(df_orig), 0],
-            y=pca_result[: len(df_orig), 1],
+            x=orig[:, 0],
+            y=orig[:, 1],
             mode="markers",
             name="Original",
             opacity=0.5,
@@ -165,8 +158,8 @@ def plotly_pca(df_orig, df_syn):
 
     fig.add_trace(
         go.Scatter(
-            x=pca_result[len(df_orig) :, 0],
-            y=pca_result[len(df_orig) :, 1],
+            x=syn[:, 0],
+            y=syn[:, 1],
             mode="markers",
             name="Synthetic",
             opacity=0.5,
@@ -179,6 +172,61 @@ def plotly_pca(df_orig, df_syn):
         xaxis_title="First Principal Component",
         yaxis_title="Second Principal Component",
         height=PLOT_HEIGHT_LARGE,
+    )
+
+    return fig
+
+
+def plotly_dcr_histogram(dcr_values):
+    hist, bin_edges = np.histogram(dcr_values, bins=30)
+
+    fig = go.Figure()
+
+    fig.add_trace(
+        go.Bar(
+            x=bin_edges[:-1],  # start of each bin
+            y=hist,
+            width=np.diff(bin_edges),  # bar widths
+            marker_color="skyblue",
+            opacity=0.8,
+        )
+    )
+
+    fig.update_layout(
+        title="Distribution of DCR Values",
+        xaxis_title="DCR",
+        yaxis_title="Frequency",
+        bargap=0.05,
+        height=PLOT_HEIGHT_LARGE,
+    )
+
+    return fig
+
+
+def plotly_attribute_disclosure(result):
+    aucs = [result["auc_member"], result["auc_nonmember"]]
+
+    fig = go.Figure()
+
+    fig.add_trace(
+        go.Bar(
+            x=["Member (original records)", "Non-member (permuted)"],
+            y=aucs,
+            marker_color=["blue", "grey"],
+            opacity=0.6,
+            text=[f"{auc:.3f}" for auc in aucs],
+            textposition="outside",
+        )
+    )
+
+    fig.update_layout(
+        yaxis={"range": [0, 1.1]},
+        yaxis_title="AUC",
+        title={
+            "text": "AUC Comparison for Attribute Disclosure"
+            f"<br><sup>Sensitive Attribute: {result['sensitive']}</sup>",
+        },
+        height=PLOT_HEIGHT_SMALL,
     )
 
     return fig
@@ -223,7 +271,7 @@ def plotly_decision_tree(df_orig, df_syn):
     """
     Not a plotly plot, but a matplotlib plot.
     """
-    X = pd.concat([df_orig, df_syn])
+    X = pd.concat([df_orig, df_syn], ignore_index=True)
     y = np.concatenate([np.ones(len(df_orig)), np.zeros(len(df_syn))])
 
     clf = DecisionTreeClassifier(max_depth=3, random_state=42)
