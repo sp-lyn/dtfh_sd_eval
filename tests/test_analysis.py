@@ -143,8 +143,18 @@ def test_attribute_disclosure_validation():
         attribute_disclosure_vulnerability(real, syn, ["s"], "s")
     with pytest.raises(ValueError, match="Unknown"):
         attribute_disclosure_vulnerability(real, syn, ["q"], "nope")
-    with pytest.raises(ValueError, match="constant"):
+    with pytest.raises(ValueError, match="constant in the synthetic"):
         attribute_disclosure_vulnerability(real, syn.assign(s=1.0), ["q"], "s")
+    with pytest.raises(ValueError, match="constant in the original"):
+        attribute_disclosure_vulnerability(real.assign(s=0.0), syn, ["q"], "s")
+
+
+def test_attribute_disclosure_rejects_continuous_synthetic_values_for_categorical_target():
+    real, syn = _ad_frames()  # 3 classes in the original data
+    rng = np.random.default_rng(1)
+    syn = syn.assign(s=syn["s"] + rng.normal(scale=0.01, size=len(syn)))
+    with pytest.raises(ValueError, match="treated as categorical"):
+        attribute_disclosure_vulnerability(real, syn, ["q"], "s")
 
 
 def test_attribute_disclosure_grade_in_evaluate():

@@ -28,6 +28,7 @@ from sklearn.neighbors import NearestNeighbors
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.tree import DecisionTreeClassifier
+from sklearn.utils.multiclass import type_of_target
 
 from visualization import (
     create_image,
@@ -304,8 +305,21 @@ def attribute_disclosure_vulnerability(df_orig, df_syn, qid_cols, ad_sensitive_c
     y_orig, y_syn, binned = _target_classes(
         df_orig[ad_sensitive_column], df_syn[ad_sensitive_column]
     )
+    if y_orig.nunique() < 2:
+        raise ValueError(
+            f"The sensitive attribute '{ad_sensitive_column}' is constant in the original "
+            "data, so there is nothing to disclose"
+        )
     if y_syn.nunique() < 2:
-        raise ValueError("The sensitive attribute is constant in the synthetic data")
+        raise ValueError(
+            f"The sensitive attribute '{ad_sensitive_column}' is constant in the synthetic data"
+        )
+    if not binned and type_of_target(y_syn) == "continuous":
+        raise ValueError(
+            f"The sensitive attribute '{ad_sensitive_column}' has {y_orig.nunique()} distinct "
+            f"values in the original data (at most {MAX_TARGET_CLASSES}), so it is treated as "
+            "categorical, but its synthetic values are continuous"
+        )
 
     # Train on synthetic data, predict for the original records
     model = RandomForestClassifier(n_estimators=100, random_state=SEED)
