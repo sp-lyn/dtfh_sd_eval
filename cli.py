@@ -45,6 +45,15 @@ def echo_results(results):
             f"({GRADE_LABELS[ad['grade']]})"
         )
 
+    skipped = results["attribute_disclosure_skipped"]
+    if skipped:
+        typer.secho(
+            f"\nWarning: Attribute Disclosure Analysis skipped: {skipped['reason']}. "
+            "The rest of the report is unaffected.",
+            fg=typer.colors.YELLOW,
+            err=True,
+        )
+
 
 def run_analysis(
     df_orig, df_syn, sensitive_columns, qid_cols, ad_sensitive_column, output

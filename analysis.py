@@ -1,4 +1,5 @@
 import io
+from xml.sax.saxutils import escape
 
 import numpy as np
 import pandas as pd
@@ -401,6 +402,8 @@ def evaluate(
         },
         "k_anonymity": None,
         "attribute_disclosure": None,
+        # Reason why a requested attribute disclosure analysis could not be computed
+        "attribute_disclosure_skipped": None,
         "pca": compute_pca(df_orig, df_syn),
     }
 
@@ -413,15 +416,27 @@ def evaluate(
         }
 
     if qid_cols and ad_sensitive_column:
-        ad = attribute_disclosure_vulnerability(
-            df_orig, df_syn, qid_cols, ad_sensitive_column
-        )
-        results["attribute_disclosure"] = {
-            **ad,
-            "qid_cols": list(qid_cols),
-            "sensitive": ad_sensitive_column,
-            "grade": grade_metric("attribute_disclosure", ad["relative_vulnerability"]),
-        }
+        # The analysis is optional: if the selected columns do not allow it (e.g. a
+        # sensitive attribute that is constant), skip it and report why
+        try:
+            ad = attribute_disclosure_vulnerability(
+                df_orig, df_syn, qid_cols, ad_sensitive_column
+            )
+        except ValueError as e:
+            results["attribute_disclosure_skipped"] = {
+                "qid_cols": list(qid_cols),
+                "sensitive": ad_sensitive_column,
+                "reason": str(e),
+            }
+        else:
+            results["attribute_disclosure"] = {
+                **ad,
+                "qid_cols": list(qid_cols),
+                "sensitive": ad_sensitive_column,
+                "grade": grade_metric(
+                    "attribute_disclosure", ad["relative_vulnerability"]
+                ),
+            }
 
     results["overall"] = {
         "utility": overall_grade(
@@ -872,6 +887,30 @@ def generate_comprehensive_pdf_report(df_orig, df_syn, results):
         )
         story.append(grade_paragraph(ad["grade"], styles))
         story.append(create_plotly_image(plotly_attribute_disclosure(ad)))
+    elif results["attribute_disclosure_skipped"]:
+        skipped = results["attribute_disclosure_skipped"]
+        story.append(Spacer(1, 18))
+        story.append(
+            Paragraph(
+                "<b>Attribute disclosure vulnerability analysis was skipped:</b> "
+                f"{escape(skipped['reason'])}.",
+                styles["Normal"],
+            )
+        )
+        story.append(Spacer(1, 6))
+        story.append(
+            Paragraph(
+                f"QID columns: {escape(', '.join(skipped['qid_cols']))}",
+                styles["Normal"],
+            )
+        )
+        story.append(
+            Paragraph(
+                f"Sensitive attribute: {escape(skipped['sensitive'])}",
+                styles["Normal"],
+            )
+        )
+        story.append(Spacer(1, 6))
     else:
         story.append(Spacer(1, 18))
         story.append(

@@ -259,4 +259,4 @@ The tests in `tests/test_report.py` render the full PDF report and take about a 
 
 **Sample/feature count errors**: Verify that your `--n-samples` and `--n-features` values are within the allowed range (shown when running interactive mode or when an error occurs).
 
-**Attribute Disclosure Analysis errors**: Both `--qid-col` and `--ad-sensitive-col` must be provided together, or both omitted. The sensitive attribute must not be a QID column, and must vary in the synthetic data.
+**Attribute Disclosure Analysis errors**: Both `--qid-col` and `--ad-sensitive-col` must be provided together, or both omitted. The sensitive attribute must not be a QID column. If the analysis cannot be computed for the selected columns (for example, the sensitive attribute is constant in the original or synthetic data, or it has at most 20 distinct values in the original data but continuous values in the synthetic data), it is skipped with a warning and the reason is stated in the report; the rest of the report is still produced.

@@ -165,6 +165,20 @@ def test_attribute_disclosure_grade_in_evaluate():
     assert ad["qid_cols"] == ["q"] and ad["sensitive"] == "s"
 
 
+def test_attribute_disclosure_is_skipped_with_reason_in_evaluate():
+    real, syn = _ad_frames()
+    results = evaluate(real.assign(s=0.0), syn, qid_cols=["q"], ad_sensitive_column="s")
+    assert results["attribute_disclosure"] is None
+    skipped = results["attribute_disclosure_skipped"]
+    assert skipped["sensitive"] == "s" and skipped["qid_cols"] == ["q"]
+    assert "constant in the original" in skipped["reason"]
+    # The other analyses still ran, and the skipped metric is not graded
+    assert results["overall"]["privacy"] is not None
+    assert all(
+        "Attribute disclosure" not in metric for _, metric, _, _ in scorecard(results)
+    )
+
+
 @pytest.mark.parametrize(
     "value, expected",
     [
