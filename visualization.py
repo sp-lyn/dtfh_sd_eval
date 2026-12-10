@@ -23,9 +23,11 @@ def plotly_histogram(df_orig, df_syn, column):
     fig.add_trace(
         go.Histogram(
             x=df_orig[column],
-            xbins=dict(
-                start=bin_edges[0], end=bin_edges[-1], size=np.diff(bin_edges)[0]
-            ),
+            xbins={
+                "start": bin_edges[0],
+                "end": bin_edges[-1],
+                "size": np.diff(bin_edges)[0],
+            },
             opacity=0.5,
             marker_color="blue",
             name="Original",
@@ -35,9 +37,11 @@ def plotly_histogram(df_orig, df_syn, column):
     fig.add_trace(
         go.Histogram(
             x=df_syn[column],
-            xbins=dict(
-                start=bin_edges[0], end=bin_edges[-1], size=np.diff(bin_edges)[0]
-            ),
+            xbins={
+                "start": bin_edges[0],
+                "end": bin_edges[-1],
+                "size": np.diff(bin_edges)[0],
+            },
             opacity=0.5,
             marker_color="red",
             name="Synthetic",
@@ -96,33 +100,33 @@ def plotly_correlation_heatmap(corr, title, show_axis_labels=True):
             colorscale="RdBu",
             zmin=-1,
             zmax=1,
-            colorbar=dict(title="Correlation"),
+            colorbar={"title": "Correlation"},
             hoverongaps=True,
             showscale=True,
         )
     )
 
     # Configure axis settings based on show_axis_labels parameter
-    xaxis_config = dict(
-        tickangle=45,
-        showgrid=False,
-        zeroline=False,
-        showline=False,
-        ticks="",
-    )
+    xaxis_config = {
+        "tickangle": 45,
+        "showgrid": False,
+        "zeroline": False,
+        "showline": False,
+        "ticks": "",
+    }
 
-    yaxis_config = dict(
-        autorange="reversed",
-        showgrid=False,
-        zeroline=False,
-        showline=False,
-        ticks="",
-    )
+    yaxis_config = {
+        "autorange": "reversed",
+        "showgrid": False,
+        "zeroline": False,
+        "showline": False,
+        "ticks": "",
+    }
 
     # Hide axis labels if requested
     if not show_axis_labels:
-        xaxis_config.update(dict(showticklabels=False))
-        yaxis_config.update(dict(showticklabels=False))
+        xaxis_config.update({"showticklabels": False})
+        yaxis_config.update({"showticklabels": False})
 
     fig.update_layout(
         title=title,
@@ -152,7 +156,7 @@ def plotly_pca(projection):
             mode="markers",
             name="Original",
             opacity=0.5,
-            marker=dict(color="blue"),
+            marker={"color": "blue"},
         )
     )
 
@@ -163,7 +167,7 @@ def plotly_pca(projection):
             mode="markers",
             name="Synthetic",
             opacity=0.5,
-            marker=dict(color="red"),
+            marker={"color": "red"},
         )
     )
 
@@ -242,7 +246,7 @@ def plotly_scatter(df_orig, df_syn, x_col, y_col):
             mode="markers",
             name="Original",
             opacity=0.5,
-            marker=dict(color="blue"),
+            marker={"color": "blue"},
         )
     )
 
@@ -253,7 +257,7 @@ def plotly_scatter(df_orig, df_syn, x_col, y_col):
             mode="markers",
             name="Synthetic",
             opacity=0.5,
-            marker=dict(color="red"),
+            marker={"color": "red"},
         )
     )
 

@@ -549,7 +549,7 @@ def create_table(data):
         data = [data.columns.tolist()] + data.values.tolist()
     elif not isinstance(data, list):
         # If it's neither a DataFrame nor a list, raise an error
-        raise ValueError("Input must be a DataFrame or a list of lists")
+        raise TypeError("Input must be a DataFrame or a list of lists")
 
     t = Table(data)
     t.setStyle(

@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import List, Optional
+from typing import Annotated
 
 import questionary
 import typer
@@ -102,69 +102,87 @@ def run_analysis(
 
 @app.command()
 def run(
-    original_file: Path = typer.Argument(
-        ...,
-        help="Path to original/real dataset (CSV).",
-    ),
-    synthetic_file: Path = typer.Argument(
-        ...,
-        help="Path to synthetic dataset (CSV).",
-    ),
-    n_samples: Optional[int] = typer.Option(
-        None,
-        help=(
-            "Number of rows to sample from each dataset. "
-            "Default: min(10,000, rows_in_original, rows_in_synthetic). "
-            "Capped by the smaller dataset."
+    original_file: Annotated[
+        Path,
+        typer.Argument(
+            help="Path to original/real dataset (CSV).",
         ),
-    ),
-    n_features: Optional[int] = typer.Option(
-        None,
-        help=(
-            "Number of columns (features) to include. "
-            "Default: min(20, shared_column_count). "
-            "Columns are prioritised as: all numeric columns first, then categorical."
+    ],
+    synthetic_file: Annotated[
+        Path,
+        typer.Argument(
+            help="Path to synthetic dataset (CSV).",
         ),
-    ),
-    exclude_col: Optional[List[str]] = typer.Option(
-        None,
-        "--exclude-col",
-        help=(
-            "Column to leave out of the analysis, such as a row index or an ID "
-            "(repeat option for specifying multiple columns). "
-            "Default: None (all columns are analysed)."
+    ],
+    n_samples: Annotated[
+        int | None,
+        typer.Option(
+            help=(
+                "Number of rows to sample from each dataset. "
+                "Default: min(10,000, rows_in_original, rows_in_synthetic). "
+                "Capped by the smaller dataset."
+            ),
         ),
-    ),
-    sensitive_col: Optional[List[str]] = typer.Option(
-        None,
-        "--sensitive-col",
-        help=(
-            "Sensitive column for k-anonymity (repeat option for specifying multiple columns). "
-            "Default: None (k-anonymity analysis will be skipped)."
+    ] = None,
+    n_features: Annotated[
+        int | None,
+        typer.Option(
+            help=(
+                "Number of columns (features) to include. "
+                "Default: min(20, shared_column_count). "
+                "Columns are prioritised as: all numeric columns first, then categorical."
+            ),
         ),
-    ),
-    qid_col: Optional[List[str]] = typer.Option(
-        None,
-        "--qid-col",
-        help=(
-            "Quasi-identifier column for Attribute Disclosure Analysis (repeat option for specifying multiple columns). "
-            "Default: None (Attribute Disclosure Analysis will be skipped)."
+    ] = None,
+    exclude_col: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--exclude-col",
+            help=(
+                "Column to leave out of the analysis, such as a row index or an ID "
+                "(repeat option for specifying multiple columns). "
+                "Default: None (all columns are analysed)."
+            ),
         ),
-    ),
-    ad_sensitive_col: Optional[str] = typer.Option(
-        None,
-        "--ad-sensitive-col",
-        help=(
-            "Sensitive attribute for Attribute Disclosure Analysis. "
-            "Default: None (Attribute Disclosure Analysis will be skipped)."
+    ] = None,
+    sensitive_col: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--sensitive-col",
+            help=(
+                "Sensitive column for k-anonymity (repeat option for specifying multiple columns). "
+                "Default: None (k-anonymity analysis will be skipped)."
+            ),
         ),
-    ),
-    output: Path = typer.Option(
-        Path("report.pdf"),
-        "--output",
-        "-o",
-        help="Output PDF filename.",
-    ),
+    ] = None,
+    qid_col: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--qid-col",
+            help=(
+                "Quasi-identifier column for Attribute Disclosure Analysis (repeat option for specifying multiple columns). "
+                "Default: None (Attribute Disclosure Analysis will be skipped)."
+            ),
+        ),
+    ] = None,
+    ad_sensitive_col: Annotated[
+        str | None,
+        typer.Option(
+            "--ad-sensitive-col",
+            help=(
+                "Sensitive attribute for Attribute Disclosure Analysis. "
+                "Default: None (Attribute Disclosure Analysis will be skipped)."
+            ),
+        ),
+    ] = None,
+    output: Annotated[
+        Path,
+        typer.Option(
+            "--output",
+            "-o",
+            help="Output PDF filename.",
+        ),
+    ] = Path("report.pdf"),
 ):
     """
     Non-interactive run: all options supplied via CLI flags.
@@ -285,20 +303,26 @@ def run(
 
 @app.command()
 def interactive(
-    original_file: Path = typer.Argument(
-        ...,
-        help="Path to original/real dataset (CSV).",
-    ),
-    synthetic_file: Path = typer.Argument(
-        ...,
-        help="Path to synthetic dataset (CSV).",
-    ),
-    output: Path = typer.Option(
-        Path("report.pdf"),
-        "--output",
-        "-o",
-        help="Output PDF filename.",
-    ),
+    original_file: Annotated[
+        Path,
+        typer.Argument(
+            help="Path to original/real dataset (CSV).",
+        ),
+    ],
+    synthetic_file: Annotated[
+        Path,
+        typer.Argument(
+            help="Path to synthetic dataset (CSV).",
+        ),
+    ],
+    output: Annotated[
+        Path,
+        typer.Option(
+            "--output",
+            "-o",
+            help="Output PDF filename.",
+        ),
+    ] = Path("report.pdf"),
 ):
     """
     Interactive run: prompts for n_samples, n_features, and optional

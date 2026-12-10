@@ -30,8 +30,8 @@ def read_csv_file(file, file_type):
             None,
             f"No columns to parse from the {file_type} file. Please check if it's a valid CSV.",
         )
-    except Exception as e:
-        return None, f"Error reading {file_type} file: {str(e)}"
+    except Exception as e:  # noqa: BLE001 - report any read error as a clear message
+        return None, f"Error reading {file_type} file: {e!s}"
 
 
 def check_columns(df_orig, df_syn):
